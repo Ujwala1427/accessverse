@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #F7F6F0;
+    color: #26342F;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, .font-serif {
+    font-family: 'Newsreader', 'Playfair Display', Georgia, serif;
+  }
+}
+
+/* Custom Leaflet Map styling */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  background-color: #F2EFEB;
+  border-radius: inherit;
+}
+
+/* Custom Marker CSS */
+.custom-barrier-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.custom-barrier-icon:hover {
+  transform: scale(1.18);
+  z-index: 1000 !important;
+}
+
+/* Pulsing highlight for selected coordinate on map */
+.selected-point-pulse {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  background: #245C4A;
+  border: 3px solid #FFFFFF;
+  border-radius: 50%;
+  box-shadow: 0 0 15px rgba(36, 92, 74, 0.6);
+}
+
+.selected-point-pulse::before {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid #245C4A;
+  animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Custom Leaflet Popup */
+.leaflet-popup-content-wrapper {
+  background: #FFFFFF !important;
+  border-radius: 14px !important;
+  box-shadow: 0 10px 25px -4px rgba(38, 52, 47, 0.15) !important;
+  border: 1px solid #E6EAE5 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+  line-height: 1.4 !important;
+}
+
+.leaflet-popup-tip {
+  background: #FFFFFF !important;
+  border: 1px solid #E6EAE5 !important;
+}
+
+/* Accessibility focus outline */
+:focus-visible {
+  outline: 2px solid #245C4A;
+  outline-offset: 2px;
+}
+

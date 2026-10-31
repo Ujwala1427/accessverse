@@ -1,8 +1,52 @@
-node_modules/
-build/
-dist/
-coverage/
-.DS_Store
-*.log
-.env*
+# Environment and Secrets (STRICTLY EXCLUDED)
+.env
+.env.*
+*.env
+server/.env
+server/.env.*
+client/.env
+client/.env.*
 !.env.example
+!server/.env.example
+
+# Dependencies
+node_modules/
+*/node_modules/
+client/node_modules/
+server/node_modules/
+
+# Production Builds & Temporary Compilations
+dist/
+build/
+client/dist/
+client/build/
+.vite/
+client/.vite/
+
+# Logs & Runtime Dumps
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Database & Uploads
+server/data/*.db
+server/data/*.db-journal
+server/data/*.sqlite
+uploads/*
+!uploads/.gitkeep
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
