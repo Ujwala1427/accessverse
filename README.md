@@ -6,7 +6,7 @@ AccessVerse is an AI-powered accessibility and navigation platform designed to m
 
 By combining community-driven accessibility reporting, Google's Gemma AI, OpenStreetMap, and weather-aware navigation, AccessVerse aims to make everyday journeys safer, smarter, and more accessible for everyone.
 
-Features
+**Features**
 
 - **AI-Powered Assistant**: Integrates Google's Gemma AI to provide intelligent assistance and support voice-based user interactions.
 - **Interactive Map**: Explore locations and routes using OpenStreetMap with interactive map controls and zoom functionality.
@@ -17,7 +17,7 @@ Features
 - **Weather-Aware Navigation**: Integrates the Open-Meteo API to provide weather information for informed journey planning.
 - **Voice-Based Interaction**: Enables users to interact with the AI assistant through voice input for a convenient experience.
 
-Tech Stack
+**Tech Stack**
 
 - **Frontend**: React.js, JavaScript, CSS
 - **Backend**: Node.js, Express.js
@@ -28,7 +28,7 @@ Tech Stack
 - **Weather API**: Open-Meteo
 - **Version Control**: Git and GitHub
 
-Prerequisites
+**Prerequisites**
 
 Before you begin, ensure you have the following installed:
 
@@ -37,7 +37,7 @@ Before you begin, ensure you have the following installed:
 - [MongoDB](https://www.mongodb.com/) (Local installation or MongoDB Atlas)
 - Google AI Studio API key for Gemma AI integration
 
-Project Structure
+**Project Structure**
 
 AccessVerse/
 ├── frontend/     # React frontend application
@@ -45,7 +45,7 @@ AccessVerse/
 └── README.md     # Project documentation
 
 
-Installation
+**Installation**
 
 1. Clone the Repository
 
@@ -93,11 +93,10 @@ VITE_API_URL=http://localhost:5000/api
 
 - `VITE_API_URL`: Backend API endpoint used by the frontend.
 
-**Note:** Environment variable names must match those used in your source code. Never upload API keys, database credentials, or sensitive configuration files to GitHub.
 
  Running the Application
 
- Start the Backend
+Start the Backend
 
 Open a terminal and execute:
 
@@ -119,9 +118,9 @@ The frontend development server will start using Vite.
 
 Open the URL displayed in the terminal (typically `http://localhost:5173`) to access AccessVerse.
 
-Requirements
+**Requirements**
 
-Backend Dependencies
+**Backend Dependencies**
 
 - `express`: Web framework for creating backend APIs.
 - `mongoose`: MongoDB object modeling and database interaction.
@@ -130,7 +129,7 @@ Backend Dependencies
 - `@google/genai`: Google GenAI SDK for integrating supported AI models, if used by the Gemma integration.
 - `nodemon`: Automatically restarts the backend server during development.
 
-Frontend Dependencies
+**Frontend Dependencies**
 
 - `react`: JavaScript library for building interactive user interfaces.
 - `react-dom`: Renders React components in the browser.
@@ -141,7 +140,7 @@ Frontend Dependencies
 - `react-leaflet`: React components for integrating Leaflet maps.
 - `lucide-react`: Provides icons for the user interface.
 
-External APIs and Services
+**External APIs and Services**
 
 - **Google AI Studio / Gemma**: Supports AI-powered assistance and intelligent interactions.
 - **OpenStreetMap**: Provides geographical map data and visualization.
