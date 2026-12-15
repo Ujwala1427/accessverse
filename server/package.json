@@ -9,7 +9,7 @@
     "dev": "node --watch src/index.js"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.21.0",
+    "@google/genai": "^2.4.0",
     "@turf/turf": "^7.1.0",
     "axios": "^1.7.9",
     "bcryptjs": "^2.4.3",

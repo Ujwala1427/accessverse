@@ -1,15 +1,17 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { db } from '../db/database.js';
 
-const apiKey = process.env.GEMINI_API_KEY || '';
+const rawApiKey = (process.env.GEMINI_API_KEY || process.env.GEMMA_API_KEY || '').trim();
+const isPlaceholder = !rawApiKey || /^(MY_|YOUR_|REPLACE_|ENTER_|PLACEHOLDER|changeme|null|undefined)/i.test(rawApiKey) || /(_HERE|_KEY|_PLACEHOLDER)$/i.test(rawApiKey);
+const apiKey = isPlaceholder ? '' : rawApiKey;
 let genAI = null;
-let model = null;
 
 if (apiKey) {
   try {
-    genAI = new GoogleGenerativeAI(apiKey);
-    // Use gemini-1.5-flash or gemini-1.5-pro
-    model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    genAI = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    });
   } catch (err) {
     console.warn('Gemini AI initialization note:', err.message);
   }
@@ -56,11 +58,14 @@ Return ONLY valid JSON matching this schema:
   "accessibilityImpact": "Brief 1-sentence explanation of who is affected"
 }`;
 
-  if (model) {
+  if (genAI) {
     try {
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      let textResponse = response.text().trim();
+      const interaction = await genAI.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        store: false
+      });
+      let textResponse = (interaction.output_text || '').trim();
       // Strip markdown code fences if present
       textResponse = textResponse.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
       return JSON.parse(textResponse);
@@ -106,7 +111,7 @@ Return ONLY valid JSON matching this schema:
     confidence: 0.88,
     suggestedTitle: `${category} Reported`,
     accessibilityImpact: `Impedes accessible pedestrian travel, especially for wheelchair and mobility-device users.`,
-    isHeuristic: !model
+    isHeuristic: !genAI
   };
 }
 
@@ -141,13 +146,16 @@ Keep your response supportive, grounded strictly in the provided data (do NOT in
 CONTEXT:
 ${context}`;
 
-  if (model) {
+  if (genAI) {
     try {
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
+      const interaction = await genAI.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        store: false
+      });
       return {
-        explanation: response.text().trim(),
-        modelUsed: 'gemini-1.5-flash'
+        explanation: (interaction.output_text || '').trim(),
+        modelUsed: 'gemini-4-hydrogen'
       };
     } catch (err) {
       console.warn('Gemini route explanation API error, using structured template:', err.message);
@@ -205,24 +213,29 @@ ${databaseContext || 'Currently no active barriers reported in the immediate per
 2. Never invent fake barriers, fake street names, or claim a route is 100% accessible if unverified.
 3. Be friendly, practical, empowering, and concise. Format with bullet points where appropriate.`;
 
-  if (model) {
+  if (genAI) {
     try {
-      const chat = model.startChat({
-        history: [
-          { role: 'user', parts: [{ text: systemInstruction }] },
-          { role: 'model', parts: [{ text: 'Understood. I am ACCESSVERSE AI, ready to assist travellers with grounded accessibility guidance.' }] },
-          ...conversationHistory.map(h => ({
-            role: h.role === 'user' ? 'user' : 'model',
-            parts: [{ text: h.content }]
-          }))
-        ]
+      const inputTurns = [
+        ...conversationHistory.map(h => ({
+          type: h.role === 'user' ? 'user_input' : 'model_output',
+          content: [{ type: 'text', text: h.content }]
+        })),
+        {
+          type: 'user_input',
+          content: [{ type: 'text', text: message }]
+        }
+      ];
+
+      const interaction = await genAI.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: conversationHistory.length > 0 ? inputTurns : message,
+        system_instruction: systemInstruction,
+        store: false
       });
 
-      const result = await chat.sendMessage(message);
-      const response = await result.response;
       return {
-        reply: response.text().trim(),
-        poweredBy: 'gemini-1.5-flash',
+        reply: (interaction.output_text || '').trim(),
+        poweredBy: 'gemini-4-hydrogen',
         barrierContextCount: nearbyBarriers.length
       };
     } catch (err) {

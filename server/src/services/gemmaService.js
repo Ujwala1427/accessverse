@@ -1,42 +1,139 @@
 import axios from 'axios';
+import { GoogleGenAI } from '@google/genai';
 import { db } from '../db/database.js';
 
-// Configuration variables
-const getGemmaConfig = () => {
-  const model = process.env.GEMMA_MODEL || 'gemma-4-26b-a4b-it';
-  const apiKey = process.env.GEMMA_API_KEY || process.env.GEMINI_API_KEY || '';
-  const baseUrl = process.env.GEMMA_BASE_URL || '';
-  const timeoutMs = parseInt(process.env.GEMMA_TIMEOUT_MS || '15000', 10);
-  const provider = baseUrl ? 'Local Gemma Server (Ollama/vLLM)' : 'Google Gemma API';
+const isPlaceholderValue = (val) => {
+  if (!val || typeof val !== 'string') return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  return /^(MY_|YOUR_|REPLACE_|ENTER_|PLACEHOLDER|changeme|null|undefined)/i.test(trimmed) ||
+    /(_HERE|_KEY|_PLACEHOLDER)$/i.test(trimmed);
+};
 
-  return { model, apiKey, baseUrl, timeoutMs, provider };
+const isValidHttpUrl = (val) => {
+  if (!val || typeof val !== 'string') return false;
+  return /^https?:\/\/.+/i.test(val.trim());
+};
+
+const sanitizeApiKey = (val) => (isPlaceholderValue(val) ? '' : val.trim());
+
+// Configuration variables read dynamically from process.env
+const getGemmaConfig = () => {
+  const rawModel = (process.env.GEMMA_MODEL || '').trim();
+  const model = rawModel || 'gemma-4-26b-a4b-it';
+  const modelSource = rawModel ? 'GEMMA_MODEL' : 'default';
+
+  const rawGemmaKey = process.env.GEMMA_API_KEY;
+  const rawGeminiKey = process.env.GEMINI_API_KEY;
+  const gemmaKey = sanitizeApiKey(rawGemmaKey);
+  const geminiKey = sanitizeApiKey(rawGeminiKey);
+
+  const apiKey = gemmaKey || geminiKey || '';
+  const apiKeySource = gemmaKey ? 'GEMMA_API_KEY' : geminiKey ? 'GEMINI_API_KEY' : 'none';
+  const hasPlaceholderGemmaKey = !!(rawGemmaKey && rawGemmaKey.trim() && isPlaceholderValue(rawGemmaKey));
+
+  const rawBaseUrl = (process.env.GEMMA_BASE_URL || '').trim();
+  const baseUrl = isValidHttpUrl(rawBaseUrl) ? rawBaseUrl : '';
+  const invalidBaseUrl = !!(rawBaseUrl && !isPlaceholderValue(rawBaseUrl) && !baseUrl);
+
+  const timeoutMs = parseInt(process.env.GEMMA_TIMEOUT_MS || '15000', 10);
+  const provider = baseUrl ? 'Local Gemma Server (Ollama/vLLM)' : 'Google AI Studio Gemini API';
+
+  return {
+    model,
+    modelSource,
+    apiKey,
+    apiKeySource,
+    hasPlaceholderGemmaKey,
+    baseUrl,
+    invalidBaseUrl,
+    timeoutMs,
+    provider
+  };
 };
 
 // State tracker for connection health
 const healthState = {
   lastTested: null,
+  lastProbedAt: 0,
   connected: false,
   status: 'unconfigured', // 'ready' | 'unconfigured' | 'error'
+  modelAvailable: null,
   latencyMs: null,
   lastError: null,
+  lastErrorCode: null,
   successfulRequests: 0,
   failedRequests: 0
 };
+
+function createGenAIClient(apiKey, timeoutMs) {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: { 'User-Agent': 'aistudio-build' },
+      timeout: timeoutMs
+    }
+  });
+}
+
+function classifyGeminiError(err, model) {
+  const rawMsg = err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Unknown error';
+  const statusCode = err?.status || err?.response?.status || err?.code;
+
+  if (/API key not valid|API_KEY_INVALID/i.test(rawMsg) || statusCode === 400 && /key/i.test(rawMsg)) {
+    return {
+      code: 'GEMMA_INVALID_API_KEY',
+      message: `Invalid Google AI Studio API key: ${rawMsg}. Verify GEMMA_API_KEY in Settings → Secrets.`
+    };
+  }
+  if (statusCode === 403 || /PERMISSION_DENIED/i.test(rawMsg)) {
+    return {
+      code: 'GEMMA_PERMISSION_DENIED',
+      message: `API key lacks permission to access '${model}': ${rawMsg}`
+    };
+  }
+  if (statusCode === 404 || /NOT_FOUND|not found|is not supported/i.test(rawMsg)) {
+    return {
+      code: 'GEMMA_MODEL_NOT_FOUND',
+      message: `Model '${model}' is not available via the Gemini API: ${rawMsg}`
+    };
+  }
+  if (statusCode === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(rawMsg)) {
+    return {
+      code: 'GEMMA_QUOTA_EXCEEDED',
+      message: `Gemini API quota or rate limit exceeded for '${model}': ${rawMsg}`
+    };
+  }
+  return {
+    code: 'GEMMA_INFERENCE_FAILED',
+    message: `Gemma 4 inference failed (${model}): ${rawMsg}`
+  };
+}
+
+function getUnconfiguredMessage(config) {
+  if (config.hasPlaceholderGemmaKey) {
+    return 'GEMMA_API_KEY is currently set to a placeholder value rather than a real Google AI Studio API key. Update GEMMA_API_KEY in Settings → Secrets.';
+  }
+  return 'GEMMA_API_KEY is not set in server environment variables. Add GEMMA_API_KEY and GEMMA_MODEL in Settings → Secrets (or set a valid http(s) GEMMA_BASE_URL for a local inference server).';
+}
 
 /**
  * Execute raw inference against the configured Gemma 4 provider
  * Never fakes responses. Throws descriptive errors when unconfigured or unreachable.
  */
 export async function invokeGemma(prompt, options = {}) {
-  const { model, apiKey, baseUrl, timeoutMs, provider } = getGemmaConfig();
+  const config = getGemmaConfig();
+  const { model, apiKey, baseUrl, timeoutMs, provider } = config;
   const startTime = Date.now();
 
   // Strict check: if neither API key nor local URL is provided, report honest unconfigured error
   if (!apiKey && !baseUrl) {
-    const errorMsg = 'Gemma 4 model is unconfigured: GEMMA_API_KEY is not set in server/.env (or set GEMMA_BASE_URL for a local inference server).';
+    const errorMsg = getUnconfiguredMessage(config);
     healthState.connected = false;
     healthState.status = 'unconfigured';
+    healthState.modelAvailable = false;
     healthState.lastError = errorMsg;
+    healthState.lastErrorCode = 'GEMMA_UNCONFIGURED';
     healthState.lastTested = new Date().toISOString();
     healthState.failedRequests++;
 
@@ -75,40 +172,46 @@ export async function invokeGemma(prompt, options = {}) {
 
       responseText = res.data?.choices?.[0]?.message?.content || '';
     } else {
-      // Google Generative Language API for Gemma
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      // Google AI Studio Gemini API via @google/genai SDK
+      const ai = createGenAIClient(apiKey, timeoutMs);
+      const fullPrompt = (options.systemInstruction ? `${options.systemInstruction}\n\n` : '') + prompt;
 
-      const payload = {
-        contents: [
-          {
-            parts: [{ text: (options.systemInstruction ? `${options.systemInstruction}\n\n` : '') + prompt }]
+      if (model.startsWith('gemini-')) {
+        const interaction = await ai.interactions.create({
+          model,
+          input: prompt,
+          ...(options.systemInstruction ? { system_instruction: options.systemInstruction } : {}),
+          store: false
+        });
+        responseText = interaction.output_text || '';
+      } else {
+        const response = await ai.models.generateContent({
+          model,
+          contents: fullPrompt,
+          config: {
+            temperature: options.temperature ?? 0.2,
+            maxOutputTokens: options.maxTokens ?? 1024
           }
-        ],
-        generationConfig: {
-          temperature: options.temperature ?? 0.2,
-          maxOutputTokens: options.maxTokens ?? 1024
+        });
+
+        const candidate = response.candidates?.[0];
+        if (candidate?.finishReason === 'SAFETY') {
+          throw new Error('Gemma 4 response blocked by safety evaluation.');
         }
-      };
 
-      const res = await axios.post(endpoint, payload, {
-        timeout: timeoutMs,
-        headers: { 'Content-Type': 'application/json' }
-      });
-
-      const candidate = res.data?.candidates?.[0];
-      if (candidate?.finishReason === 'SAFETY') {
-        throw new Error('Gemma 4 response blocked by safety evaluation.');
+        responseText = response.text || candidate?.content?.parts?.[0]?.text || '';
       }
-
-      responseText = candidate?.content?.parts?.[0]?.text || '';
     }
 
     const latencyMs = Date.now() - startTime;
     healthState.connected = true;
     healthState.status = 'ready';
+    healthState.modelAvailable = true;
     healthState.latencyMs = latencyMs;
     healthState.lastTested = new Date().toISOString();
+    healthState.lastProbedAt = Date.now();
     healthState.lastError = null;
+    healthState.lastErrorCode = null;
     healthState.successfulRequests++;
 
     return {
@@ -119,20 +222,23 @@ export async function invokeGemma(prompt, options = {}) {
     };
   } catch (err) {
     const latencyMs = Date.now() - startTime;
+    const classified = classifyGeminiError(err, model);
+
     healthState.connected = false;
     healthState.status = 'error';
+    healthState.modelAvailable = classified.code === 'GEMMA_MODEL_NOT_FOUND' ? false : healthState.modelAvailable;
     healthState.latencyMs = latencyMs;
     healthState.lastTested = new Date().toISOString();
+    healthState.lastProbedAt = Date.now();
+    healthState.lastError = classified.message;
+    healthState.lastErrorCode = classified.code;
     healthState.failedRequests++;
 
-    const details = err.response?.data?.error?.message || err.response?.data?.message || err.message;
-    healthState.lastError = `Gemma 4 inference failed (${model}): ${details}`;
-
-    const customErr = new Error(`Gemma 4 inference failed: ${details}`);
-    customErr.code = 'GEMMA_INFERENCE_FAILED';
+    const customErr = new Error(classified.message);
+    customErr.code = classified.code;
     customErr.provider = provider;
     customErr.model = model;
-    customErr.originalError = details;
+    customErr.originalError = err?.message || classified.message;
     throw customErr;
   }
 }
@@ -483,19 +589,105 @@ Top Obstacle Types: ${categoriesText || 'None'}`;
 // =========================================================================
 // Real-Time Health & Status Probe
 // =========================================================================
-export function getGemmaStatus() {
-  const { model, apiKey, baseUrl, provider } = getGemmaConfig();
+const PROBE_CACHE_TTL_MS = 30000;
+
+export async function verifyProviderConnection({ force = false } = {}) {
+  const config = getGemmaConfig();
+  const { model, apiKey, baseUrl, timeoutMs } = config;
+  const configured = !!apiKey || !!baseUrl;
+
+  if (!configured) {
+    healthState.connected = false;
+    healthState.status = 'unconfigured';
+    healthState.modelAvailable = false;
+    healthState.lastError = getUnconfiguredMessage(config);
+    healthState.lastErrorCode = 'GEMMA_UNCONFIGURED';
+    return;
+  }
+
+  // Reuse recent probe unless forced
+  if (!force && healthState.lastProbedAt && (Date.now() - healthState.lastProbedAt) < PROBE_CACHE_TTL_MS && healthState.status !== 'unconfigured') {
+    return;
+  }
+
+  const startTime = Date.now();
+  try {
+    if (baseUrl) {
+      const cleanBase = baseUrl.replace(/\/+$/, '');
+      await axios.get(`${cleanBase}/models`, {
+        timeout: Math.min(timeoutMs, 8000),
+        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
+      });
+    } else {
+      const ai = createGenAIClient(apiKey, Math.min(timeoutMs, 8000));
+      await ai.models.get({ model });
+    }
+
+    healthState.connected = true;
+    healthState.status = 'ready';
+    healthState.modelAvailable = true;
+    healthState.latencyMs = Date.now() - startTime;
+    healthState.lastTested = new Date().toISOString();
+    healthState.lastProbedAt = Date.now();
+    healthState.lastError = null;
+    healthState.lastErrorCode = null;
+  } catch (err) {
+    const classified = classifyGeminiError(err, model);
+    let detailedMessage = classified.message;
+
+    // If model wasn't found, inspect available models from Gemini API to provide actionable guidance
+    if (classified.code === 'GEMMA_MODEL_NOT_FOUND' && !baseUrl && apiKey) {
+      try {
+        const ai = createGenAIClient(apiKey, Math.min(timeoutMs, 8000));
+        const pager = await ai.models.list({ config: { pageSize: 50 } });
+        const availableGemma = [];
+        for await (const m of pager) {
+          const shortName = (m.name || '').replace(/^models\//, '');
+          if (/gemma|gemini-4/i.test(shortName)) {
+            availableGemma.push(shortName);
+          }
+          if (availableGemma.length >= 6) break;
+        }
+        if (availableGemma.length > 0) {
+          detailedMessage += ` Available models on this API key include: ${availableGemma.join(', ')}.`;
+        }
+      } catch {
+        // Ignore secondary listing error
+      }
+    }
+
+    healthState.connected = false;
+    healthState.status = 'error';
+    healthState.modelAvailable = classified.code === 'GEMMA_MODEL_NOT_FOUND' ? false : null;
+    healthState.latencyMs = Date.now() - startTime;
+    healthState.lastTested = new Date().toISOString();
+    healthState.lastProbedAt = Date.now();
+    healthState.lastError = detailedMessage;
+    healthState.lastErrorCode = classified.code;
+  }
+}
+
+export async function getGemmaStatus({ refresh = false } = {}) {
+  await verifyProviderConnection({ force: refresh });
+
+  const config = getGemmaConfig();
+  const { model, modelSource, apiKey, apiKeySource, baseUrl, invalidBaseUrl, provider } = config;
   const configured = !!apiKey || !!baseUrl;
 
   return {
     provider,
     model,
+    modelSource,
+    apiKeySource,
     configured,
-    connected: healthState.connected,
+    connected: configured ? healthState.connected : false,
     status: configured ? healthState.status : 'unconfigured',
+    modelAvailable: configured ? healthState.modelAvailable : false,
+    invalidBaseUrlIgnored: invalidBaseUrl,
     lastTested: healthState.lastTested,
     latencyMs: healthState.latencyMs,
-    error: healthState.lastError || (configured ? null : 'GEMMA_API_KEY is not configured in server/.env (or set GEMMA_BASE_URL for a local inference server).'),
+    error: configured ? healthState.lastError : getUnconfiguredMessage(config),
+    errorCode: configured ? healthState.lastErrorCode : 'GEMMA_UNCONFIGURED',
     stats: {
       successfulRequests: healthState.successfulRequests,
       failedRequests: healthState.failedRequests

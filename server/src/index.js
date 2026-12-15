@@ -5,7 +5,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 import { initDatabase } from './db/database.js';
 import authRoutes from './routes/authRoutes.js';
@@ -15,6 +15,7 @@ import journeyRoutes from './routes/journeyRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import weatherRoutes from './routes/weatherRoutes.js';
+import { verifyProviderConnection } from './services/gemmaService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,12 +61,6 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/uploads', express.static(uploadsDir));
 app.use('/uploads', express.static(altUploadsDir));
 
-// Static file serving for built client in production
-const clientDistDir = path.resolve(__dirname, '../../client/dist');
-if (fs.existsSync(clientDistDir)) {
-  app.use(express.static(clientDistDir));
-}
-
 // Socket.IO Real-time Connection Handlers
 io.on('connection', (socket) => {
   console.log(`[Socket.IO] Client connected: ${socket.id}`);
@@ -100,19 +95,48 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Catch-all route to serve client index.html for SPA client-side routing
-if (fs.existsSync(clientDistDir)) {
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(clientDistDir, 'index.html'));
+// Static file serving / Vite dev middleware for React frontend
+const clientDir = path.resolve(__dirname, '../../client');
+const clientDistDir = path.resolve(__dirname, '../../client/dist');
+
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const viteEntry = path.join(clientDir, 'node_modules/vite/dist/node/index.js');
+    if (fs.existsSync(viteEntry)) {
+      const { createServer: createViteServer } = await import(pathToFileURL(viteEntry).href);
+      const vite = await createViteServer({
+        root: clientDir,
+        configFile: path.join(clientDir, 'vite.config.ts'),
+        server: { middlewareMode: true, hmr: false },
+        appType: 'spa'
+      });
+      app.use(vite.middlewares);
+    } else if (fs.existsSync(clientDistDir)) {
+      app.use(express.static(clientDistDir));
+      app.get('*', (req, res) => {
+        res.sendFile(path.join(clientDistDir, 'index.html'));
+      });
+    }
+  } else if (fs.existsSync(clientDistDir)) {
+    app.use(express.static(clientDistDir));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(clientDistDir, 'index.html'));
+    });
+  }
+
+  const PORT = process.env.PORT || 3000;
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`=======================================================`);
+    console.log(` ACCESSVERSE Backend & Real-time Server Running `);
+    console.log(` Port: http://0.0.0.0:${PORT}`);
+    console.log(` Health: http://0.0.0.0:${PORT}/api/health`);
+    console.log(`=======================================================`);
+    verifyProviderConnection({ force: true }).catch(() => {});
   });
 }
 
-const PORT = process.env.PORT || 5000;
-
-server.listen(PORT, () => {
-  console.log(`=======================================================`);
-  console.log(` ACCESSVERSE Backend & Real-time Server Running `);
-  console.log(` Port: http://localhost:${PORT}`);
-  console.log(` Health: http://localhost:${PORT}/api/health`);
-  console.log(`=======================================================`);
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
 });

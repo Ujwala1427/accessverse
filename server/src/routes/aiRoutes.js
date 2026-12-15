@@ -35,10 +35,11 @@ function handleAiError(res, err, context) {
 // Real-time Status and Diagnostic Probes
 // =========================================================================
 
-// 1. GET /api/ai/status — Read actual connection state
-router.get('/status', (req, res) => {
+// 1. GET /api/ai/status — Read actual credential & provider connection state
+router.get('/status', async (req, res) => {
   try {
-    const status = getGemmaStatus();
+    const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
+    const status = await getGemmaStatus({ refresh });
     res.json(status);
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve AI model status', details: err.message });
@@ -49,6 +50,10 @@ router.get('/status', (req, res) => {
 router.post('/test', async (req, res) => {
   try {
     const result = await testGemmaConnection();
+    if (!result.success) {
+      const status = result.code === 'GEMMA_UNCONFIGURED' ? 503 : 502;
+      return res.status(status).json(result);
+    }
     res.json(result);
   } catch (err) {
     handleAiError(res, err, 'Connection Test');

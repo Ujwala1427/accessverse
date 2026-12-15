@@ -30,10 +30,10 @@ export const GemmaStatusBadge: React.FC<GemmaStatusBadgeProps> = ({
   const [testResult, setTestResult] = useState<any>(null);
   const [expanded, setExpanded] = useState(false);
 
-  const fetchStatus = async () => {
+  const fetchStatus = async (refresh = false) => {
     setLoading(true);
     try {
-      const data = await aiApi.getStatus();
+      const data = await aiApi.getStatus(refresh);
       setStatus(data);
       onStatusChange?.(data);
     } catch (err) {
@@ -49,15 +49,15 @@ export const GemmaStatusBadge: React.FC<GemmaStatusBadgeProps> = ({
     try {
       const res = await aiApi.testConnection();
       setTestResult(res);
-      // Refresh status after test
-      await fetchStatus();
+      // Refresh status from cached test state
+      await fetchStatus(false);
     } catch (err: any) {
       setTestResult({
         success: false,
         error: err.response?.data?.error || err.message,
         code: err.response?.data?.code || 'CONNECTION_FAILED'
       });
-      await fetchStatus();
+      await fetchStatus(false);
     } finally {
       setTesting(false);
     }
@@ -164,7 +164,7 @@ export const GemmaStatusBadge: React.FC<GemmaStatusBadgeProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={fetchStatus}
+            onClick={() => fetchStatus(true)}
             disabled={loading}
             className="p-2 rounded-xl text-charcoal hover:bg-sage/30 border border-softborder transition text-xs flex items-center gap-1"
             title="Refresh status"

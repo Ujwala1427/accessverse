@@ -162,8 +162,10 @@ export const analyticsApi = {
 
 // Google Gemma 4 AI Endpoints
 export const aiApi = {
-  getStatus: async () => {
-    const res = await api.get<AiModelStatus>('/ai/status');
+  getStatus: async (refresh = false) => {
+    const res = await api.get<AiModelStatus>('/ai/status', {
+      params: refresh ? { refresh: 'true' } : undefined
+    });
     return res.data;
   },
   testConnection: async () => {
